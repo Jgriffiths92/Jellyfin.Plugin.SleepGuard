@@ -1,0 +1,52 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+  <TargetFramework>net9.0</TargetFramework>
+  <ImplicitUsings>enable</ImplicitUsings>
+  <Nullable>enable</Nullable>
+  <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  <LangVersion>latest</LangVersion>
+
+  <Version>0.1.0</Version>
+  <AssemblyVersion>0.1.0.0</AssemblyVersion>
+  <FileVersion>0.1.0.0</FileVersion>
+
+  <Authors>j.griffiths92</Authors>
+  <Company>j.griffiths92</Company>
+  <RepositoryUrl>https://github.com/j.griffiths92/Jellyfin.Plugin.SleepGuard</RepositoryUrl>
+  <RepositoryType>git</RepositoryType>
+
+  <Description>Jellyfin plugin to prevent system sleep during active playback</Description>
+</PropertyGroup>
+
+
+  <ItemGroup>
+
+    <PackageReference Include="Jellyfin.Controller" Version="10.11.3">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+
+    <PackageReference Include="Jellyfin.Common" Version="10.11.3">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+
+    <PackageReference Include="Jellyfin.Model" Version="10.11.3">
+      <ExcludeAssets>runtime</ExcludeAssets>
+    </PackageReference>
+
+  </ItemGroup>
+
+
+  <ItemGroup>
+
+  <EmbeddedResource Include="Web\configurationpage.html">
+    <LogicalName>Jellyfin.Plugin.SleepGuard.Web.configurationpage.html</LogicalName>
+  </EmbeddedResource>
+
+  <None Update="plugin.json">
+    <CopyToOutputDirectory>Always</CopyToOutputDirectory>
+  </None>
+
+</ItemGroup>
+
+</Project>

@@ -1,0 +1,280 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <title>Sleep Guard</title>
+    <style>
+        .configPage .content-primary {
+            max-width: 760px;
+        }
+
+        .sleepguard-meta {
+            margin: 0.2rem 0;
+            color: var(--secondary-text-color, #aaa);
+        }
+
+        .sleepguard-section {
+            margin: 1.25rem 0;
+        }
+
+        .sleepguard-section h2 {
+            margin: 0 0 0.65rem 0;
+            font-size: 1rem;
+            font-weight: 600;
+        }
+
+        #saveStatus {
+            min-height: 1.5em;
+            font-weight: 500;
+        }
+    </style>
+</head>
+
+<body>
+
+<div id="configPage"
+    data-role="page"
+    class="page type-interior pluginConfigurationPage configPage"
+    data-require="emby-input,emby-button,emby-checkbox">
+
+    <div data-role="content">
+
+        <div class="content-primary">
+
+            <h1>Sleep Guard</h1>
+
+            <p>
+                Jellyfin Sleep Prevention Plugin
+            </p>
+
+            <p>
+                Developer: j.griffiths92
+            </p>
+
+            <p>
+                Version: 0.1.0-v2
+            </p>
+
+            <p id="saveStatus" style="min-height: 1.5em;"></p>
+
+
+            <form class="configForm" onsubmit="return false;" action="#" method="post">
+
+
+                <div class="inputContainer">
+
+                    <label>
+                        <input is="emby-checkbox"
+                               type="checkbox"
+                               id="Enabled"
+                               name="Enabled"
+                               checked>
+                        <span>Enable Plugin</span>
+                    </label>
+
+                </div>
+
+
+
+                <div class="inputContainer">
+
+                    <label>
+                        <input is="emby-checkbox"
+                               type="checkbox"
+                               id="PreventSleepDuringPlayback"
+                               name="PreventSleepDuringPlayback"
+                               checked>
+                        <span>Prevent Sleep During Playback</span>
+                    </label>
+
+                </div>
+
+
+
+                <div class="inputContainer">
+
+                    <label>
+                        <input is="emby-checkbox"
+                               type="checkbox"
+                               id="PreventSleepForRemoteStreams"
+                               name="PreventSleepForRemoteStreams"
+                               checked>
+                        <span>Prevent Sleep For Remote Streams</span>
+                    </label>
+
+                </div>
+
+
+
+                <div class="inputContainer">
+
+                    <label>
+                        <input is="emby-checkbox"
+                               type="checkbox"
+                               id="PreventSleepForLocalStreams"
+                               name="PreventSleepForLocalStreams"
+                               checked>
+                        <span>Prevent Sleep For Local Streams</span>
+                    </label>
+
+                </div>
+
+
+
+                <div class="inputContainer">
+
+                    <label>
+                        <input is="emby-checkbox"
+                               type="checkbox"
+                               id="EnableNotifications"
+                               name="EnableNotifications">
+                        <span>Enable Notifications</span>
+                    </label>
+
+                </div>
+
+
+
+                <br>
+
+
+                <div class="inputContainer">
+
+                    <label for="IdleTimeBeforeSleep">
+                        Idle Time Before Sleep (minutes)
+                        <p>Keep your Jellyfin host awake while playback is active.</p>
+                           type="number"
+                        <p class="sleepguard-meta">Developer: j.griffiths92</p>
+                              value="0">
+                        <p class="sleepguard-meta">Version: 0.1.0</p>
+
+                        <p id="saveStatus"></p>
+                <br>
+
+
+                            <div class="sleepguard-section">
+                                <h2>General</h2>
+
+
+                <div class="inputContainer">
+
+                    <label for="MinimumPlaybackDuration">
+                        Minimum Playback Duration (seconds)
+                    </label>
+
+                    <input is="emby-input"
+                           type="number"
+                           id="MinimumPlaybackDuration"
+                           name="MinimumPlaybackDuration"
+                              min="0"
+                              value="10">
+
+                            </div>
+
+                            <div class="sleepguard-section">
+                                <h2>Playback Conditions</h2>
+
+                </div>
+
+
+
+                <br>
+
+
+
+                <button is="emby-button"
+                    id="saveButton"
+                    type="submit"
+                    class="raised button-submit">
+
+                    <span>Save</span>
+
+                </button>
+
+
+            </form>
+
+
+        </div>
+
+    </div>
+
+<script type="text/javascript">
+
+                            <div class="fieldDescription">Choose whether local and remote playback sessions should prevent sleep.</div>
+(function () {
+
+                            </div>
+
+                            <div class="sleepguard-section">
+                                <h2>Behavior</h2>
+    var pluginId = 'd5c0f0a3-37af-4b62-a8c4-50f6e6d8b7c1';
+
+    function setStatusMessage(message, isError) {
+        var statusElement = document.querySelector('#saveStatus');
+        if (!statusElement) {
+            return;
+        }
+
+        statusElement.textContent = message || '';
+        statusElement.style.color = isError ? '#b00020' : '#2e7d32';
+    }
+
+    document.querySelector('.configPage')
+            ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                config = config || {};
+
+                document.querySelector('#Enabled').checked = !!config.Enabled;
+                document.querySelector('#PreventSleepDuringPlayback').checked = !!config.PreventSleepDuringPlayback;
+                document.querySelector('#PreventSleepForRemoteStreams').checked = !!config.PreventSleepForRemoteStreams;
+                document.querySelector('#PreventSleepForLocalStreams').checked = !!config.PreventSleepForLocalStreams;
+                document.querySelector('#EnableNotifications').checked = !!config.EnableNotifications;
+                document.querySelector('#IdleTimeBeforeSleep').value = config.IdleTimeBeforeSleep ?? 0;
+                document.querySelector('#MinimumPlaybackDuration').value = config.MinimumPlaybackDuration ?? 10;
+
+                Dashboard.hideLoadingMsg();
+                setStatusMessage('Settings loaded.', false);
+
+                                <div class="fieldDescription">How long to keep sleep prevention active after playback ends.</div>
+            }, function (error) {
+                console.error('Sleep Guard: failed to load config', error);
+
+    document.querySelector('.configForm')
+        .addEventListener('submit', function (e) {
+            e.preventDefault();
+            Dashboard.showLoadingMsg();
+            setStatusMessage('Saving settings...', false);
+
+            ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                config = config || {};
+
+                config.Enabled = document.querySelector('#Enabled').checked;
+                config.PreventSleepDuringPlayback = document.querySelector('#PreventSleepDuringPlayback').checked;
+                config.PreventSleepForRemoteStreams = document.querySelector('#PreventSleepForRemoteStreams').checked;
+
+                                <div class="fieldDescription">Ignore short playback bursts under this duration.</div>
+                config.PreventSleepForLocalStreams = document.querySelector('#PreventSleepForLocalStreams').checked;
+                config.EnableNotifications = document.querySelector('#EnableNotifications').checked;
+
+
+                            </div>
+                config.IdleTimeBeforeSleep = parseInt(document.querySelector('#IdleTimeBeforeSleep').value, 10) || 0;
+                setStatusMessage('Settings saved.', false);
+                Dashboard.processPluginConfigurationUpdateResult(result);
+            }).catch(function (error) {
+                                class="raised button-submit block">
+                Dashboard.hideLoadingMsg();
+                setStatusMessage('Failed to save settings.', true);
+            });
+
+            return false;
+        });
+
+})();
+</script>
+
+</div>
+
+</body>
+
+</html>

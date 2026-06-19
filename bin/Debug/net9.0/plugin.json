@@ -1,0 +1,16 @@
+{
+  "category": "General",
+  "changelog": "Initial release",
+  "description": "Prevents the system from entering sleep while a stream is actively playing in Jellyfin.",
+  "guid": "d5c0f0a3-37af-4b62-a8c4-50f6e6d8b7c1",
+  "name": "Sleep Guard",
+  "overview": "Prevents system sleep during active Jellyfin playback.",
+  "owner": "j.griffiths92",
+  "targetAbi": "10.11.10.0",
+  "version": "0.1.0",
+  "status": "Active",
+  "autoUpdate": false,
+  "assemblies": [
+    "Jellyfin.Plugin.SleepGuard.dll"
+  ]
+}

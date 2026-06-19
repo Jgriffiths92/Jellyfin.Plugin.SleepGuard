@@ -1,0 +1,13 @@
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\bin\Debug\net9.0\plugin.json
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\bin\Debug\net9.0\Jellyfin.Plugin.SleepGuard.deps.json
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\bin\Debug\net9.0\Jellyfin.Plugin.SleepGuard.dll
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\bin\Debug\net9.0\Jellyfin.Plugin.SleepGuard.pdb
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.csproj.AssemblyReference.cache
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.GeneratedMSBuildEditorConfig.editorconfig
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.AssemblyInfoInputs.cache
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.AssemblyInfo.cs
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.csproj.CoreCompileInputs.cache
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.dll
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\refint\Jellyfin.Plugin.SleepGuard.dll
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\Jellyfin.Plugin.SleepGuard.pdb
+c:\Users\jgrif\New folder (2)\Jellyfin.Plugin.SleepGuard\obj\Debug\net9.0\ref\Jellyfin.Plugin.SleepGuard.dll
