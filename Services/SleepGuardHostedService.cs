@@ -106,7 +106,18 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
             if (active)
             {
                 _playbackStoppedAt = DateTime.MinValue;
-                SetSleepState(shouldPreventSleep: true);
+                if (!_preventingSleep)
+                {
+                    // Transitioning to active — log the state change.
+                    SetSleepState(shouldPreventSleep: true);
+                }
+                else
+                {
+                    // Already preventing sleep — renew the OS-level request every tick.
+                    // Required because SetThreadExecutionState without ES_CONTINUOUS only
+                    // resets the idle timer once; we must keep calling it periodically.
+                    _sleepPreventer.PreventSleep();
+                }
                 return;
             }
 
@@ -166,38 +177,21 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
 
     private static bool IsPlayingSession(SessionInfo session)
     {
-        if (session.PlayState is null)
+        // NowPlayingItem being null is the most reliable signal that nothing is
+        // actively playing. Fields like PositionTicks, MediaSourceId, NowPlayingQueue
+        // and PlaylistItemId can all remain populated after playback stops, so we
+        // intentionally ignore them here.
+        if (session.NowPlayingItem is null)
         {
             return false;
         }
 
-        var playState = session.PlayState;
-        if (playState.IsPaused)
+        if (session.PlayState is null || session.PlayState.IsPaused)
         {
             return false;
         }
 
-        if (playState.PositionTicks.HasValue)
-        {
-            return true;
-        }
-
-        if (!string.IsNullOrEmpty(playState.MediaSourceId) ||
-            playState.PlayMethod.HasValue ||
-            !string.IsNullOrEmpty(playState.LiveStreamId))
-        {
-            return true;
-        }
-
-        if (session.NowPlayingItem is not null ||
-            session.FullNowPlayingItem is not null ||
-            session.NowPlayingQueue.Count > 0 ||
-            !string.IsNullOrEmpty(session.PlaylistItemId))
-        {
-            return true;
-        }
-
-        return false;
+        return true;
     }
 
     private void SetSleepState(bool shouldPreventSleep)
