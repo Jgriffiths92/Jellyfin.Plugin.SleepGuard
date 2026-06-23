@@ -7,7 +7,7 @@
   "overview": "Prevents system sleep during active Jellyfin playback.",
   "owner": "j.griffiths92",
   "targetAbi": "10.11.10.0",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "status": "Active",
   "autoUpdate": false,
   "assemblies": [

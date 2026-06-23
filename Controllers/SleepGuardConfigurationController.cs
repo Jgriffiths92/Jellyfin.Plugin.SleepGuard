@@ -50,7 +50,7 @@ namespace Jellyfin.Plugin.SleepGuard.Controllers
 
                 var response = new PluginStatusResponse
                 {
-                    PluginVersion = "0.1.0 (j.griffiths92)",
+                    PluginVersion = "0.1.1 (j.griffiths92)",
                     Enabled = config.Enabled,
                     PreventSleepDuringPlayback = config.PreventSleepDuringPlayback,
                     IsRunning = _hostedService?.IsRunning ?? false,
@@ -205,7 +205,7 @@ namespace Jellyfin.Plugin.SleepGuard.Controllers
     /// </summary>
     public class PluginStatusResponse
     {
-        public string PluginVersion { get; set; } = "0.1.0 (j.griffiths92)";
+        public string PluginVersion { get; set; } = "0.1.1 (j.griffiths92)";
         public bool Enabled { get; set; }
         public bool PreventSleepDuringPlayback { get; set; }
         public bool IsRunning { get; set; }
