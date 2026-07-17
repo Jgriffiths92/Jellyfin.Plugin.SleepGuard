@@ -19,6 +19,11 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
     private readonly ISessionManager _sessionManager;
     private readonly ISleepPreventer _sleepPreventer;
     private readonly Timer _timer;
+
+    // All mutable state is accessed only inside _tickLock so timer ticks
+    // cannot race against each other even when the thread-pool reassigns threads.
+    private readonly object _tickLock = new();
+
     private bool _preventingSleep;
     private bool _isRunning;
     private int _lastPlaybackCandidateCount;
@@ -64,19 +69,20 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
     /// <inheritdoc />
     public Task StartAsync(CancellationToken cancellationToken)
     {
-        var configuration = Plugin.Instance?.Configuration;
-        if (configuration is null || !configuration.Enabled || !configuration.PreventSleepDuringPlayback)
+        // Always start the timer so that runtime config changes (enable/disable)
+        // are picked up on the next tick without requiring a Jellyfin restart.
+        lock (_tickLock)
         {
-            _logger.LogInformation("Sleep Guard is disabled in configuration.");
-            AddActivityLog("Sleep Guard is disabled in configuration.", "Info");
-            return Task.CompletedTask;
+            _isRunning = true;
+            _lastActivityTime = DateTime.UtcNow;
+            _lastStatusChangeTime = DateTime.UtcNow;
+            _playbackStoppedAt = DateTime.MinValue;
         }
 
-        _isRunning = true;
-        _lastActivityTime = DateTime.UtcNow;
-        _lastStatusChangeTime = DateTime.UtcNow;
-        _playbackStoppedAt = DateTime.MinValue;
-        _logger.LogInformation("Sleep Guard started and checking active playback every {Seconds}s.", RefreshInterval.TotalSeconds);
+        _logger.LogInformation(
+            "Sleep Guard starting — polling every {Seconds}s.",
+            RefreshInterval.TotalSeconds);
+
         AddActivityLog("Sleep Guard started.", "Info");
         _timer.Change(TimeSpan.Zero, RefreshInterval);
         return Task.CompletedTask;
@@ -85,115 +91,141 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
     /// <inheritdoc />
     public Task StopAsync(CancellationToken cancellationToken)
     {
-        _isRunning = false;
-        _playbackStoppedAt = DateTime.MinValue;
         _timer.Change(Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
-        SetSleepState(shouldPreventSleep: false);
+
+        lock (_tickLock)
+        {
+            _isRunning = false;
+            _playbackStoppedAt = DateTime.MinValue;
+            SetSleepStateCore(shouldPreventSleep: false);
+        }
+
         AddActivityLog("Sleep Guard stopped.", "Info");
         return Task.CompletedTask;
     }
 
     private void OnTimer(object? state)
     {
+        // Skip this tick if a previous one is still running rather than piling up.
+        if (!Monitor.TryEnter(_tickLock))
+        {
+            _logger.LogDebug("SleepGuard tick skipped — previous tick still running.");
+            return;
+        }
+
         try
         {
-            var configuration = Plugin.Instance?.Configuration;
-            if (configuration is null || !configuration.Enabled || !configuration.PreventSleepDuringPlayback)
-            {
-                _logger.LogInformation(
-                    "SleepGuard tick: disabled or misconfigured (configExists={ConfigExists}, enabled={Enabled}, preventDuringPlayback={PreventDuringPlayback}).",
-                    configuration is not null,
-                    configuration?.Enabled,
-                    configuration?.PreventSleepDuringPlayback);
-                SetSleepState(shouldPreventSleep: false);
-                return;
-            }
-
-            var active = HasActivePlayback();
-            _logger.LogInformation(
-                "SleepGuard tick: active={Active}, candidates={CandidateCount}, preventingSleep={PreventingSleep}, trackedSessions={TrackedSessions}, idleTimeBeforeSleepMinutes={IdleMinutes}",
-                active,
-                _lastPlaybackCandidateCount,
-                _preventingSleep,
-                _sessionPlaybackStates.Count,
-                configuration.IdleTimeBeforeSleep);
-
-            if (active)
-            {
-                _playbackStoppedAt = DateTime.MinValue;
-                if (!_preventingSleep)
-                {
-                    // Transitioning to active — log the state change.
-                    SetSleepState(shouldPreventSleep: true);
-                }
-                else
-                {
-                    // Already preventing sleep — renew the OS-level request every tick.
-                    // Required because SetThreadExecutionState without ES_CONTINUOUS only
-                    // resets the idle timer once; we must keep calling it periodically.
-                    var renewed = _sleepPreventer.PreventSleep();
-                    _logger.LogInformation("SleepGuard tick: renewed sleep prevention request (success={Success}).", renewed);
-                }
-                return;
-            }
-
-            if (!_preventingSleep)
-            {
-                _logger.LogInformation("SleepGuard tick: no active playback and sleep prevention already disabled.");
-                _playbackStoppedAt = DateTime.MinValue;
-                return;
-            }
-
-            if (configuration is null)
-            {
-                SetSleepState(shouldPreventSleep: false);
-                return;
-            }
-
-            if (configuration.IdleTimeBeforeSleep <= 0)
-            {
-                _logger.LogInformation("SleepGuard tick: no active playback and no idle delay configured, releasing sleep immediately.");
-                _playbackStoppedAt = DateTime.MinValue;
-                SetSleepState(shouldPreventSleep: false);
-                return;
-            }
-
-            if (_lastPlaybackCandidateCount == 0)
-            {
-                _logger.LogInformation("SleepGuard tick: no playback candidates remain (stopped/paused), releasing sleep immediately.");
-                _playbackStoppedAt = DateTime.MinValue;
-                SetSleepState(shouldPreventSleep: false);
-                return;
-            }
-
-            _playbackStoppedAt = _playbackStoppedAt == DateTime.MinValue
-                ? DateTime.UtcNow
-                : _playbackStoppedAt;
-
-            var idleDelay = TimeSpan.FromMinutes(configuration.IdleTimeBeforeSleep);
-            var elapsed = DateTime.UtcNow - _playbackStoppedAt;
-            var remaining = idleDelay - elapsed;
-            _logger.LogInformation(
-                "SleepGuard tick: waiting for idle delay before releasing sleep (elapsed={ElapsedSeconds}s, remaining={RemainingSeconds}s).",
-                Math.Max(0, (int)elapsed.TotalSeconds),
-                Math.Max(0, (int)remaining.TotalSeconds));
-
-            if (DateTime.UtcNow - _playbackStoppedAt >= idleDelay)
-            {
-                _playbackStoppedAt = DateTime.MinValue;
-                SetSleepState(shouldPreventSleep: false);
-            }
+            RunTick();
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to refresh Sleep Guard playback state.");
+            _logger.LogWarning(ex, "SleepGuard tick threw an unhandled exception.");
+        }
+        finally
+        {
+            Monitor.Exit(_tickLock);
+        }
+    }
+
+    private void RunTick()
+    {
+        var configuration = Plugin.Instance?.Configuration;
+
+        if (configuration is null || !configuration.Enabled || !configuration.PreventSleepDuringPlayback)
+        {
+            _logger.LogDebug(
+                "SleepGuard tick: plugin disabled (configExists={Exists}, enabled={Enabled}, preventDuringPlayback={Prevent}).",
+                configuration is not null,
+                configuration?.Enabled,
+                configuration?.PreventSleepDuringPlayback);
+
+            SetSleepStateCore(shouldPreventSleep: false);
+            return;
+        }
+
+        var active = HasActivePlayback();
+
+        _logger.LogDebug(
+            "SleepGuard tick: active={Active}, candidates={Candidates}, preventingSleep={Preventing}, trackedSessions={Tracked}, idleMinutes={Idle}",
+            active,
+            _lastPlaybackCandidateCount,
+            _preventingSleep,
+            _sessionPlaybackStates.Count,
+            configuration.IdleTimeBeforeSleep);
+
+        if (active)
+        {
+            _playbackStoppedAt = DateTime.MinValue;
+
+            if (!_preventingSleep)
+            {
+                SetSleepStateCore(shouldPreventSleep: true);
+            }
+            else
+            {
+                // Renew the OS idle-timer reset on every tick while playing.
+                var ok = _sleepPreventer.PreventSleep();
+                _logger.LogDebug("SleepGuard tick: renewed sleep prevention (success={Ok}).", ok);
+            }
+
+            return;
+        }
+
+        // No active playback. Decide whether to release sleep now or wait for idle delay.
+        if (!_preventingSleep)
+        {
+            _playbackStoppedAt = DateTime.MinValue;
+            _logger.LogDebug("SleepGuard tick: no active playback, sleep already released.");
+            return;
+        }
+
+        // If there are no playback candidates at all (user stopped/paused), release immediately
+        // regardless of the idle-delay setting — idle delay is only for buffering/stall scenarios.
+        if (_lastPlaybackCandidateCount == 0)
+        {
+            _logger.LogInformation("SleepGuard: no playback candidates — releasing sleep immediately.");
+            _playbackStoppedAt = DateTime.MinValue;
+            SetSleepStateCore(shouldPreventSleep: false);
+            return;
+        }
+
+        // Candidates exist but position is stalled — honour idle delay.
+        if (configuration.IdleTimeBeforeSleep <= 0)
+        {
+            _logger.LogInformation("SleepGuard: stalled session with no idle delay — releasing sleep.");
+            _playbackStoppedAt = DateTime.MinValue;
+            SetSleepStateCore(shouldPreventSleep: false);
+            return;
+        }
+
+        if (_playbackStoppedAt == DateTime.MinValue)
+        {
+            _playbackStoppedAt = DateTime.UtcNow;
+        }
+
+        var idleDelay = TimeSpan.FromMinutes(configuration.IdleTimeBeforeSleep);
+        var elapsed = DateTime.UtcNow - _playbackStoppedAt;
+
+        _logger.LogDebug(
+            "SleepGuard tick: idle delay countdown — elapsed={Elapsed}s, remaining={Remaining}s.",
+            (int)elapsed.TotalSeconds,
+            Math.Max(0, (int)(idleDelay - elapsed).TotalSeconds));
+
+        if (elapsed >= idleDelay)
+        {
+            _playbackStoppedAt = DateTime.MinValue;
+            SetSleepStateCore(shouldPreventSleep: false);
         }
     }
 
     private bool HasActivePlayback()
     {
         var now = DateTime.UtcNow;
-        var playbackCandidateCount = 0;
+        var candidateCount = 0;
+        var anyActive = false;
+
+        // Track which keys we saw this tick so we can purge vanished sessions.
+        var seenKeys = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var session in _sessionManager.Sessions)
         {
@@ -202,96 +234,81 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
                 continue;
             }
 
-            var sessionKey = GetSessionKey(session);
-            var sessionName = GetSessionName(session);
+            var key = GetSessionKey(session);
+            var name = GetSessionName(session);
+            seenKeys.Add(key);
 
             if (!IsPlaybackCandidate(session))
             {
-                _logger.LogInformation(
-                    "SleepGuard session: key={SessionKey}, name={SessionName}, activeCandidate=false (NowPlayingItem missing or paused={Paused}).",
-                    sessionKey,
-                    sessionName,
+                _logger.LogDebug(
+                    "SleepGuard [{Name}]: not a candidate (hasItem={HasItem}, paused={Paused}).",
+                    name,
+                    session.NowPlayingItem is not null,
                     session.PlayState?.IsPaused);
-                _sessionPlaybackStates.Remove(sessionKey);
+
+                _sessionPlaybackStates.Remove(key);
                 continue;
             }
 
-            playbackCandidateCount++;
+            candidateCount++;
 
-            var currentPositionTicks = session.PlayState?.PositionTicks;
+            var currentTicks = session.PlayState?.PositionTicks;
 
-            if (!_sessionPlaybackStates.TryGetValue(sessionKey, out var playbackState))
+            if (!_sessionPlaybackStates.TryGetValue(key, out var st))
             {
-                playbackState = new SessionPlaybackState
+                // First time we see this session — treat it as active immediately.
+                _sessionPlaybackStates[key] = new SessionPlaybackState
                 {
-                    LastPositionTicks = currentPositionTicks,
+                    LastPositionTicks = currentTicks,
                     LastMovementUtc = now,
                     LastSeenUtc = now
                 };
-                _sessionPlaybackStates[sessionKey] = playbackState;
-                _logger.LogInformation(
-                    "SleepGuard session: key={SessionKey}, name={SessionName}, new candidate detected (positionTicks={PositionTicks}), treating as active.",
-                    sessionKey,
-                    sessionName,
-                    currentPositionTicks);
-                return true;
+
+                _logger.LogDebug("SleepGuard [{Name}]: new candidate at ticks={Ticks}.", name, currentTicks);
+                anyActive = true;
+                continue;
             }
 
-            var hadMovement = false;
-            if (currentPositionTicks.HasValue &&
-                playbackState.LastPositionTicks.HasValue &&
-                currentPositionTicks.Value > playbackState.LastPositionTicks.Value)
+            // Check whether position has advanced since the last tick.
+            var moved = currentTicks.HasValue
+                && st.LastPositionTicks.HasValue
+                && currentTicks.Value > st.LastPositionTicks.Value;
+
+            if (moved)
             {
-                playbackState.LastMovementUtc = now;
-                hadMovement = true;
+                st.LastMovementUtc = now;
             }
 
-            playbackState.LastPositionTicks = currentPositionTicks;
-            playbackState.LastSeenUtc = now;
-            _sessionPlaybackStates[sessionKey] = playbackState;
+            st.LastPositionTicks = currentTicks;
+            st.LastSeenUtc = now;
+            _sessionPlaybackStates[key] = st;
 
-            var secondsSinceMovement = (int)(now - playbackState.LastMovementUtc).TotalSeconds;
-            _logger.LogInformation(
-                "SleepGuard session: key={SessionKey}, name={SessionName}, paused={Paused}, positionTicks={PositionTicks}, movementDetected={MovementDetected}, secondsSinceMovement={SecondsSinceMovement}",
-                sessionKey,
-                sessionName,
-                session.PlayState?.IsPaused,
-                currentPositionTicks,
-                hadMovement,
-                Math.Max(0, secondsSinceMovement));
+            var secsSinceMove = (int)(now - st.LastMovementUtc).TotalSeconds;
+            var withinWindow = now - st.LastMovementUtc <= PlaybackActivityWindow;
 
-            if (now - playbackState.LastMovementUtc <= PlaybackActivityWindow)
+            _logger.LogDebug(
+                "SleepGuard [{Name}]: ticks={Ticks}, moved={Moved}, secsSinceMove={Secs}, withinWindow={Window}",
+                name, currentTicks, moved, secsSinceMove, withinWindow);
+
+            if (withinWindow)
             {
-                _lastPlaybackCandidateCount = playbackCandidateCount;
-                _logger.LogInformation(
-                    "SleepGuard session: key={SessionKey}, name={SessionName} is active (within movement window of {WindowSeconds}s).",
-                    sessionKey,
-                    sessionName,
-                    (int)PlaybackActivityWindow.TotalSeconds);
-                return true;
+                anyActive = true;
             }
-
-            _logger.LogInformation(
-                "SleepGuard session: key={SessionKey}, name={SessionName} considered inactive (movement window exceeded).",
-                sessionKey,
-                sessionName);
         }
 
-        // Drop stale sessions that are no longer reporting.
-        var staleKeys = _sessionPlaybackStates
-            .Where(x => now - x.Value.LastSeenUtc > TimeSpan.FromMinutes(1))
-            .Select(x => x.Key)
+        // Purge sessions that have vanished from the session list entirely.
+        var purged = _sessionPlaybackStates.Keys
+            .Where(k => !seenKeys.Contains(k))
             .ToList();
 
-        foreach (var staleKey in staleKeys)
+        foreach (var k in purged)
         {
-            _logger.LogInformation("SleepGuard session: removing stale session state key={SessionKey}.", staleKey);
-            _sessionPlaybackStates.Remove(staleKey);
+            _logger.LogDebug("SleepGuard: purging vanished session key={Key}.", k);
+            _sessionPlaybackStates.Remove(k);
         }
 
-        _lastPlaybackCandidateCount = playbackCandidateCount;
-
-        return false;
+        _lastPlaybackCandidateCount = candidateCount;
+        return anyActive;
     }
 
     private static string GetSessionName(SessionInfo session)
@@ -358,7 +375,7 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
         public DateTime LastSeenUtc { get; set; }
     }
 
-    private void SetSleepState(bool shouldPreventSleep)
+    private void SetSleepStateCore(bool shouldPreventSleep)
     {
         if (shouldPreventSleep == _preventingSleep)
         {
@@ -374,14 +391,14 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
             _preventingSleep = shouldPreventSleep;
             _lastStatusChangeTime = DateTime.UtcNow;
             var message = shouldPreventSleep
-                ? "Preventing system sleep while playback is active."
-                : "Playback ended; allowing system sleep again.";
+                ? "Sleep Guard: preventing system sleep — playback active."
+                : "Sleep Guard: allowing system sleep — playback ended.";
             _logger.LogInformation(message);
             AddActivityLog(message, "Info");
         }
         else
         {
-            _logger.LogWarning("Failed to update system sleep prevention state.");
+            _logger.LogWarning("Sleep Guard: failed to update system sleep prevention state.");
             AddActivityLog("Failed to update system sleep prevention state.", "Warning");
         }
     }

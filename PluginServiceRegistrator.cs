@@ -15,7 +15,8 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
     /// <inheritdoc />
     public void RegisterServices(IServiceCollection serviceCollection, IServerApplicationHost applicationHost)
     {
-        // Register platform-specific sleep preventer
+        // Register platform-specific sleep preventer, falling back to a no-op
+        // implementation so DI never fails on unsupported platforms.
         if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
         {
             serviceCollection.AddSingleton<ISleepPreventer, WindowsSleepPreventer>();
@@ -27,6 +28,10 @@ public sealed class PluginServiceRegistrator : IPluginServiceRegistrator
         else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
         {
             serviceCollection.AddSingleton<ISleepPreventer, MacOSSleepPreventer>();
+        }
+        else
+        {
+            serviceCollection.AddSingleton<ISleepPreventer, NullSleepPreventer>();
         }
 
         // Register hosted service and store reference in plugin instance for dashboard access
