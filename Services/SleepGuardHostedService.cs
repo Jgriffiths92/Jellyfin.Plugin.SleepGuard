@@ -363,6 +363,17 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
             return false;
         }
 
+        // Explicitly check for direct playback—even without other media signals,
+        // treat as a candidate. This ensures direct streams are never filtered out.
+        var playMethod = session.PlayState.PlayMethod;
+        var isDirectPlayback = playMethod == MediaBrowser.Model.Session.PlayMethod.DirectPlay
+            || playMethod == MediaBrowser.Model.Session.PlayMethod.DirectStream;
+
+        if (isDirectPlayback)
+        {
+            return true;
+        }
+
         // NowPlayingItem can be null for Chromecast/SyncPlay while playback is active.
         // Check PlayState signals directly: if any media-source indicator is present,
         // treat as active playback candidate.
