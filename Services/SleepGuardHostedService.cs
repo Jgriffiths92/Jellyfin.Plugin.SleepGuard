@@ -252,6 +252,31 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
 
             candidateCount++;
 
+            // Direct play / direct stream: the server does not track PositionTicks because
+            // the client pulls bytes independently. Treat the session as active for as long
+            // as it remains a playback candidate (has NowPlayingItem and is not paused).
+            var playMethod = session.PlayState?.PlayMethod;
+            var isDirectPlayback = playMethod == MediaBrowser.Model.Session.PlayMethod.DirectPlay
+                || playMethod == MediaBrowser.Model.Session.PlayMethod.DirectStream;
+
+            if (isDirectPlayback)
+            {
+                _logger.LogDebug(
+                    "SleepGuard [{Name}]: direct playback (method={Method}) — marking active without ticks check.",
+                    name, playMethod);
+
+                // Keep state in sync so we don't lose track if method changes mid-session.
+                _sessionPlaybackStates[key] = new SessionPlaybackState
+                {
+                    LastPositionTicks = session.PlayState?.PositionTicks,
+                    LastMovementUtc = now,
+                    LastSeenUtc = now
+                };
+
+                anyActive = true;
+                continue;
+            }
+
             var currentTicks = session.PlayState?.PositionTicks;
 
             if (!_sessionPlaybackStates.TryGetValue(key, out var st))
@@ -333,17 +358,21 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
 
     private static bool IsPlaybackCandidate(SessionInfo session)
     {
-        if (session.NowPlayingItem is null)
-        {
-            return false;
-        }
-
         if (session.PlayState is null || session.PlayState.IsPaused)
         {
             return false;
         }
 
-        return true;
+        // NowPlayingItem can be null for Chromecast/SyncPlay while playback is active.
+        // Check PlayState signals directly: if any media-source indicator is present,
+        // treat as active playback candidate.
+        var hasNowPlayingItem = session.NowPlayingItem is not null;
+        var hasMediaSourceId = !string.IsNullOrEmpty(session.PlayState.MediaSourceId);
+        var hasLiveStreamId = !string.IsNullOrEmpty(session.PlayState.LiveStreamId);
+        var hasPlaylistItem = !string.IsNullOrEmpty(session.PlaylistItemId);
+        var hasPositionTicks = session.PlayState.PositionTicks.HasValue;
+
+        return hasNowPlayingItem || hasMediaSourceId || hasLiveStreamId || hasPlaylistItem || hasPositionTicks;
     }
 
     private static string GetSessionKey(SessionInfo session)
