@@ -252,20 +252,18 @@ public sealed class SleepGuardHostedService : IHostedService, IDisposable
 
             candidateCount++;
 
-            // Direct play / direct stream: the server does not track PositionTicks because
-            // the client pulls bytes independently. Treat the session as active for as long
-            // as it remains a playback candidate (has NowPlayingItem and is not paused).
+            // Only use ticks-advancement for confirmed transcodes. DirectPlay/DirectStream
+            // don't update PositionTicks server-side, and null PlayMethod (some clients
+            // never set it) should also be trusted since IsPaused already passed above.
             var playMethod = session.PlayState?.PlayMethod;
-            var isDirectPlayback = playMethod == MediaBrowser.Model.Session.PlayMethod.DirectPlay
-                || playMethod == MediaBrowser.Model.Session.PlayMethod.DirectStream;
+            var isTranscode = playMethod == MediaBrowser.Model.Session.PlayMethod.Transcode;
 
-            if (isDirectPlayback)
+            if (!isTranscode)
             {
                 _logger.LogDebug(
-                    "SleepGuard [{Name}]: direct playback (method={Method}) — marking active without ticks check.",
+                    "SleepGuard [{Name}]: non-transcode playback (method={Method}) — marking active without ticks check.",
                     name, playMethod);
 
-                // Keep state in sync so we don't lose track if method changes mid-session.
                 _sessionPlaybackStates[key] = new SessionPlaybackState
                 {
                     LastPositionTicks = session.PlayState?.PositionTicks,
